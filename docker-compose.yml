@@ -1,0 +1,11 @@
+services:
+  dox:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      GROQ_API_KEY: "${GROQ_API_KEY}"
+      EMAIL_ADDRESS: "${EMAIL_ADDRESS}"
+      EMAIL_PASSWORD: "${EMAIL_PASSWORD}"
+    restart: unless-stopped
+
