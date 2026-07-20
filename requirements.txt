@@ -1,6 +1,14 @@
-streamlit
-langchain
-langchain-groq
-python-dotenv
-fastapi
-uvicorn
+# Pinned to a working stack. Do NOT bump langchain to 1.x — it moved
+# create_react_agent / AgentExecutor / Tool / PromptTemplate to the
+# "langchain-classic" extra, which would break app.py without changes.
+
+# LLM + agent
+langchain==0.3.27
+langchain-groq==0.3.2
+
+# Config / secrets
+python-dotenv==1.2.2
+
+# Web layer (web/server.py)
+fastapi==0.139.2
+uvicorn[standard]==0.51.0

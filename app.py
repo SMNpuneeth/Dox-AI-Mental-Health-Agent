@@ -220,7 +220,7 @@ agent_executor = AgentExecutor(
     agent=agent,
     tools=tools,
     verbose=True,
-    max_iterations=15,
+    max_iterations=8,
     handle_parsing_errors=True
 )
 

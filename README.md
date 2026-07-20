@@ -23,7 +23,7 @@ Every message goes through a real reasoning loop — not a hardcoded `if` statem
 - 🪟 **Sliding window memory** — remembers the last N turns without letting the context window grow forever
 - 📧 **Autonomous email tool** — a custom LangChain `Tool` that writes and sends a wellness summary on request
 - 🔁 **Retry logic** — automatically retries failed email sends instead of failing on the first flaky connection
-- 🌐 **Web UI** — FastAPI backend with streaming responses, wrapping the CLI app without modifying it
+- 🌐 **Web UI** — FastAPI backend with streaming responses (NDJSON), wrapping the CLI app without modifying it
 - 🐳 **Fully containerised** — Docker + Docker Compose, one command to run anywhere
 - 🚧 **Production-grade safety guardrails** — no diagnosis, no medication advice, immediate crisis redirection built into the system prompt
 
@@ -55,30 +55,36 @@ LLM writes its reasoning as plain text
 
 ## 🛠️ Tech Stack
 
-| Technology | Purpose |
-|---|---|
-| Python | Core language |
-| LangChain | ReAct agent framework |
-| Groq API + LLaMA 3.3 | The reasoning brain (free tier) |
-| FastAPI + Uvicorn | Web server for the browser-based UI |
-| smtplib | Sends the wellness summary email via Gmail |
-| python-dotenv | Secure credential management |
-| Docker + Docker Compose | Containerised, one-command deployment |
+| Technology | Version | Purpose |
+|---|---|---|
+| Python | 3.11 / 3.12 | Core language (see note below on 3.14) |
+| LangChain | 0.3.27 | ReAct agent framework |
+| LangChain-Groq | 0.3.2 | Groq provider for the LLM |
+| Groq API + LLaMA 3.3 70B | — | The reasoning brain (free tier) |
+| FastAPI | 0.139.2 | Web server for the browser-based UI |
+| Uvicorn | 0.51.0 (`[standard]`) | ASGI server that runs FastAPI |
+| smtplib | stdlib | Sends the wellness summary email via Gmail |
+| python-dotenv | 1.2.2 | Secure credential management |
+| Docker + Docker Compose | — | Containerised, one-command deployment |
+
+> ⚠️ **Pinned to `langchain 0.3.x` on purpose.** LangChain 1.x moved `create_react_agent`, `AgentExecutor`, `Tool`, and `PromptTemplate` into a separate `langchain-classic` extra. Bumping `langchain` without changing `app.py` will break the project. Don't remove the `==0.3.27` pin unless you're also updating the agent code.
+>
+> ⚠️ **Python 3.14 is not supported locally.** `langchain 0.3.27` does not publish cp314 wheels on PyPI, so `pip install -r requirements.txt` will fail on Python 3.14. The Docker image uses `python:3.11-slim`, which works. For local dev, use Python 3.11 or 3.12.
 
 ---
 
 ## 📁 Project Structure
 
 ```
-dox-agent/
+Dox-AI-Mental-Health-Agent/
 ├── app.py                 ← agent, memory, email tool, CLI chat loop
 ├── web/
 │   ├── server.py           ← FastAPI bridge — imports app.py untouched
 │   └── index.html          ← browser chat interface
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-├── .env                    ← your API keys (create this yourself)
+├── Dockerfile              ← python:3.11-slim, runs web/server.py
+├── docker-compose.yml      ← one-command local stack with .env passthrough
+├── requirements.txt        ← pinned direct deps (langchain 0.3.x stack)
+├── .env                    ← your API keys (gitignored)
 └── .gitignore
 ```
 
@@ -86,20 +92,73 @@ dox-agent/
 
 ## ⚙️ How to Run
 
-### Option 1 — Docker Compose (recommended, one command)
+### Prerequisites
 
-Create your `.env` file first (see Environment Setup below), then:
+- Python **3.11** or **3.12** (NOT 3.14 — see Tech Stack note)
+- A Groq API key from [console.groq.com](https://console.groq.com/) (free tier is fine)
+- *(Optional)* A Gmail address + Gmail **App Password** for the email summary feature
 
+### 1) Get the code
+
+```bash
+git clone <your-repo-url> Dox-AI-Mental-Health-Agent
+cd Dox-AI-Mental-Health-Agent
+```
+
+### 2) Create a virtual environment
+
+```bash
+# Windows (py launcher picks the version)
+py -3.12 -m venv venv
+venv\Scripts\activate
+
+# macOS / Linux
+python3.12 -m venv venv
+source venv/bin/activate
+```
+
+### 3) Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4) Set up `.env`
+
+A `.env` file already exists at the project root with the keys below. Edit it with your own values:
+
+```
+GROQ_API_KEY=your_groq_api_key
+EMAIL_ADDRESS=your_gmail_address
+EMAIL_PASSWORD=your_gmail_app_password
+```
+
+`EMAIL_ADDRESS` and `EMAIL_PASSWORD` are only needed for the email summary feature — chat works fine without them. `EMAIL_PASSWORD` must be a Gmail **App Password**, not your regular password.
+
+### 5) Run it
+
+**CLI version (terminal chat):**
+```bash
+python app.py
+```
+Type messages, or `quit` to exit.
+
+**Web version (browser UI):**
+```bash
+python web/server.py
+```
+Open:
+- Chat UI → `http://127.0.0.1:8000/`
+- Health check → `http://127.0.0.1:8000/health`
+- Live context status → `http://127.0.0.1:8000/api/status`
+
+**Docker (recommended — handles the Python version for you):**
 ```bash
 docker compose up --build
 ```
-
 Open `http://127.0.0.1:8000/`
 
----
-
-### Option 2 — Docker manually
-
+To pass the env vars into a manual `docker run` instead:
 ```bash
 docker build -t dox-app .
 
@@ -112,37 +171,16 @@ docker run --rm -p 8000:8000 \
 
 ---
 
-### Option 3 — Run locally without Docker
+## 🌐 Web API
 
-**CLI version:**
-```bash
-pip install -r requirements.txt
-python app.py
-```
-Type messages, or `quit` to exit.
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`  | `/`            | Serves the chat UI (`web/index.html`) |
+| `GET`  | `/health`      | Liveness check — returns `{"ok": true}` |
+| `GET`  | `/api/status`  | Live snapshot of the conversation memory: `{history_len, max_history, context_used, context_cap}` |
+| `POST` | `/chat`        | Body `{"message": "..."}`. Returns NDJSON: a series of `{"delta": "..."}` chunks followed by `{"done": true}`. The full reply is also appended to the shared `chat_log`, so the web layer and CLI share memory. |
 
-**Web version:**
-```bash
-python web/server.py
-```
-Open:
-- Chat UI → `http://127.0.0.1:8000/`
-- Health check → `http://127.0.0.1:8000/health`
-- Live context status → `http://127.0.0.1:8000/api/status`
-
----
-
-## 🔑 Environment Setup
-
-Create a `.env` file in the project root:
-
-```
-GROQ_API_KEY=your_groq_api_key
-EMAIL_ADDRESS=your_gmail_address
-EMAIL_PASSWORD=your_gmail_app_password
-```
-
-`EMAIL_ADDRESS` and `EMAIL_PASSWORD` are only needed for the email summary feature — chat works fine without them. `EMAIL_PASSWORD` must be a Gmail **App Password**, not your regular password.
+Note: `/chat` is **not** real token-by-token streaming. `AgentExecutor.invoke` is blocking, so `web/server.py` waits for the final answer and then chunks it into ~40-char slices for a similar feel. Real streaming is on the roadmap.
 
 ---
 
@@ -188,16 +226,18 @@ Dox follows strict boundaries by design:
 - Retry logic for handling flaky external services like Gmail SMTP
 - Writing production-style, strictly structured system prompts with safety guardrails
 - Containerising a Python AI app with Docker and Docker Compose for one-command deployment
+- Why version-pinning matters — and how a single unpinned `langchain` can break a project when the major version moves APIs around
 
 ---
 
 ## 🔮 Future Improvements
 
-- [ ] Real token-by-token streaming using `agent_executor.astream()`
+- [ ] Real token-by-token streaming using `agent_executor.astream()` (currently `/chat` chunks the final answer)
 - [ ] Persistent conversation history across sessions (currently resets on restart)
 - [ ] A second tool so the agent genuinely chooses between multiple actions
 - [ ] Code-level crisis keyword detection as a backup safety layer alongside the prompt
 - [ ] Basic rate limiting to protect the free Groq tier
+- [ ] Tests — currently validated manually; would benefit from a unit-test layer around the email tool and memory module
 
 ---
 
