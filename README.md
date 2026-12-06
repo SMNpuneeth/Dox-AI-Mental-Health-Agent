@@ -101,7 +101,7 @@ Dox-AI-Mental-Health-Agent/
 ### 1) Get the code
 
 ```bash
-git clone <your-repo-url> Dox-AI-Mental-Health-Agent
+git clone https://github.com/SMNpuneeth/Dox-AI-Mental-Health-Agent.git
 cd Dox-AI-Mental-Health-Agent
 ```
 
